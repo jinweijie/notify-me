@@ -1,103 +1,66 @@
-# Android Call & SMS Forwarder App
+# NotifyMe — Android Call & SMS Forwarder (v2.0)
 
-This Android application captures incoming calls and SMS messages, and forwards the data to a Bark server, via email, or through a webhook. You can receive notifications on other devices using the Bark app, email, or by setting up a custom webhook.
+**NotifyMe** is a robust, privacy-first Android application that captures incoming **SMS**, **MMS text**, **incoming calls**, and **missed calls**, and reliably forwards them to **13 first-class notification channels** with persistent offline retries, filtering rules, encrypted credential storage, and full delivery history.
 
 <a href="https://www.buymeacoffee.com/jinweijie" target="_blank"><img src="https://www.buymeacoffee.com/assets/img/custom_images/white_img.png" alt="Buy Me A Coffee"></a>
 
-## Features
-- Capture incoming calls and SMS messages.
-- Forward call and SMS information to a Bark server.
-- Send email notifications with call and SMS information.
-- Forward call and SMS information to a custom webhook endpoint.
-- Forward call and SMS information to a custom HTTP(S) endpoint.
-- Receive notifications on other devices using the Bark app.
-- Dual SIM card support.
+## Highlights in v2.0
+- **13 First-Class Notification Channels** (add multiple destinations of any type):
+  - **Push Services**: Bark, ntfy, Gotify, Pushover, ServerChan (Turbo & ServerChan³)
+  - **Chat & Team Bots**: Telegram Bot, Discord (Rich Embed / Plain), Slack (Block Kit), WeCom (企业微信), Feishu / Lark (飞书 with HMAC-SHA256 signing), DingTalk (钉钉 with HMAC-SHA256 signing)
+  - **Email**: SMTP (SSL/TLS, STARTTLS, None + quick presets for Gmail, Outlook, iCloud, QQ, 163/126, Fastmail)
+  - **Universal**: Custom Webhook / HTTP (`POST`/`PUT`/`GET`, JSON/Form/Plain, custom headers with secret encryption + presets for PushPlus, PushDeer, Home Assistant)
+- **Zero-Drop Reliability Engine**:
+  - Persistent **Room + WorkManager** delivery queue with `NetworkType.CONNECTED` constraints and exponential backoff retries.
+  - **SMS & MMS Inbox Fallback Observer** (`content://sms` + `content://mms`) with SHA-256 deduplication to catch SMS whose broadcasts are suppressed by OEM ROMs (MIUI/HyperOS/ColorOS/OriginOS) or converted to MMS by carriers.
+  - **Android 14/15 Compliant Keep-Alive Foreground Service** (`specialUse`) with interactive **Readiness & Reliability Checklist** (permissions, battery optimization, OEM tips).
+  - **JSON-safe & URL-safe Template Engine**: Multi-line SMS with quotes (`"`), backslashes (`\`), or emojis never break JSON payloads.
+  - **Provider-level Error Validation**: Checks both HTTP 2xx and provider JSON status fields (`errcode`, `ok`, `status`, `code`).
+- **Call Intelligence**:
+  - Accurate **Incoming Call** and **Missed Call** detection with Android 9+ double-broadcast deduplication.
+  - **Dual SIM** slot & carrier display name support.
+  - Optional **Contact Name Lookup** (`READ_CONTACTS`).
+- **Power Features & Security**:
+  - **Filter Rules**: Allow/Block rules by event type, SIM slot, sender, or content (Contains / Exact / Regex) with an inline rule tester.
+  - **Delivery History**: Searchable/filterable log with HTTP status, latency, error details, capture source badge, and one-tap **Retry / Retry All Failed**.
+  - **Encrypted Secrets at Rest**: Passwords, bot tokens, keys, signing secrets, and secret headers are encrypted with Android Keystore AES-256-GCM (`allowBackup="false"`).
+  - **JSON Backup & Restore**: Export/import full configuration via Android Storage Access Framework (with opt-in secret export).
+  - **Seamless Upgrade from v1.5.0**: Existing `AppConfig` settings are migrated automatically on first launch.
+  - **Material 3 Jetpack Compose UI**: Light / Dark / System themes and bilingual **English / 简体中文** support.
 
-## Screenshots
+## Installation
+1. Download the latest APK from [Releases](https://github.com/jinweijie/notify-me/releases).
+2. Install the APK on Android 8.0+ (API 26–35).
+3. Open **Dashboard → Readiness & Reliability Checklist** and grant:
+   - **SMS** (`RECEIVE_SMS`, `READ_SMS`)
+   - **Phone & Call Log** (`READ_PHONE_STATE`, `READ_CALL_LOG`)
+   - **Notifications** (Android 13+)
+   - **Ignore Battery Optimization**
+   - **Contacts** *(optional, for caller name resolution)*
+4. On Xiaomi MIUI/HyperOS, OPPO ColorOS, or Vivo OriginOS, open **App Info** from the Dashboard to enable **Autostart** and set Battery Saver to **No restrictions**.
 
-__App Screen__
+## Template Variables
+Supported in both global and per-channel templates (legacy `<TYPE>`, `<SENDER>`, `<MESSAGE>`, `<TIMESTAMP>` also remain supported):
+- `{{TYPE}}` — `SMS`, `MMS`, `Call`, or `Missed Call`
+- `{{SENDER}}` — Raw sender / caller number
+- `{{CONTACT}}` — Resolved contact name (if available)
+- `{{SENDER_DISPLAY}}` — `Name (Number)` or raw sender
+- `{{MESSAGE}}` — SMS/MMS body or caller number
+- `{{TIME}}` — Local timestamp (`yyyy-MM-dd HH:mm:ss`)
+- `{{SIM_SLOT}}` — `SIM 1` / `SIM 2`
+- `{{SIM_NAME}}` — Carrier / SIM display name
+- `{{SUBJECT}}` / `{{CONTENT}}` — Rendered subject and content (for Webhook templates)
 
-<img src="./screenshots/screenshot1.png" height="300">
+## Building from Source
+Requires JDK 17 and Android SDK (API 35):
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+./gradlew assembleRelease
+```
 
-__Notification Emails__
+## License
+This project is licensed under the WTFPL. See [WTFPL License](http://www.wtfpl.net).
 
-<img src="./screenshots/screenshot2.png" height="300">
-
-__Bark Notifications__
-
-<img src="./screenshots/screenshot3.png" height="300">
-
-__Webhook Notifications__
-
-<img src="./screenshots/screenshot4.png" height="300">
-
-__HTTP Notifications__
-
-<img src="./screenshots/screenshot5.png" height="300">
-
-## Prerequisites (Optional if only using Email or Webhook notifications)
-1. **Bark Server Setup**: Set up your Bark server by following the instructions provided in the [Bark Server GitHub repository](https://github.com/Finb/bark-server/blob/master/README.md).
-
-2. You can also use the [Bark public server](https://bark.day.app/) if you don't want to set up your own. However, it is not recommended considering privacy.
-
-## Installation Instructions
-1. **Download the App**
-   - Navigate to the [Releases](https://github.com/jinweijie/notify-me/releases) section of this repository.
-   - Download the latest version of the APK.
-
-2. **Install the App**
-   - Transfer the APK file to your Android device.
-   - Install the APK by opening the file and following the on-screen prompts.
-
-3. **App Permissions**
-   - After installation, make sure to grant the following permissions:
-     - **SMS**: To capture incoming SMS messages.
-     - **Phone Calls**: To capture incoming call details.
-     - **Autostart**: Enable the app to start automatically when the phone reboots.
-
-## Setup Instructions
-1. **Configure Bark Server URL**
-   - Open the app and configure the Bark server URL to forward incoming messages.
-   - You can obtain the base URL from your Bark server setup (e.g., `http://your-bark-server-url/...`).
-
-2. **Configure Email Notification**
-   - Open the app and navigate to the email configuration section.
-   - Provide the recipient email address where notifications should be sent.
-   - Enable the **useSSL** option if your email server requires a secure connection.
-
-3. **Configure Webhook**
-   - Open the app and navigate to the webhook configuration section.
-   - Provide the **Webhook Endpoint URL** where incoming call and SMS information should be forwarded.
-   - Optionally, you can add **Webhook Headers** (e.g., authentication tokens) to include in the HTTP request.
-   - You can also specify the Webhook body template. Default is `{"type": "<TYPE>", "sender":"<SENDER>", "message":"<MESSAGE>", "timestamp":"<TIMESTAMP>"}`.
-   
-4. **Configure HTTP**
-   - Open the app and navigate to the HTTP configuration section.
-   - Provide the **HTTP Endpoint URL** where incoming call and SMS information should be forwarded.
-   - Optionally, you can add **HTTP Headers** (e.g., authentication tokens) to include in the HTTP request.
-   - You can also specify the HTTP body template. Default is `{"type": "<TYPE>", "sender":"<SENDER>", "message":"<MESSAGE>", "timestamp":"<TIMESTAMP>"}`.
-   
-
-## Usage
-- Once installed and configured, the app will run in the background.
-- It will capture incoming calls and SMS messages and automatically forward them to the configured Bark server, via email, or through the webhook or HTTP endpoint.
-- Notifications will be sent to devices that have the Bark app installed, to the configured email address, or to the webhook server.
-
-## Notes
-- Ensure the app is not restricted by battery optimization settings to allow continuous background operation.
-- Make sure that the Bark server or webhook endpoint is set up and running properly to receive notifications.
-- Ensure correct email and webhook configurations for notifications to be successfully sent.
-
-## Troubleshooting
-- If the app stops forwarding messages, ensure it has all necessary permissions and is allowed to run in the background.
-- Check the Bark server or webhook setup to ensure it's correctly configured to accept forwarded messages.
-- Verify that the email configuration is correct and that the app can access the internet to send emails.
-
-# License
-This project is licensed under the WTFPL. This license allows you to freely use, modify, and distribute the software. For more details, see the [WTFPL License](http://www.wtfpl.net).
-
-# Donate
-
-If you would like to support my development, feel free to buy me a coffee, it makes a big difference! Thanks.
-
+## Donate
 <a href="https://www.buymeacoffee.com/jinweijie" target="_blank"><img src="https://www.buymeacoffee.com/assets/img/custom_images/white_img.png" alt="Buy Me A Coffee"></a>

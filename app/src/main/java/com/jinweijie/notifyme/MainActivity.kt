@@ -1,406 +1,282 @@
 package com.jinweijie.notifyme
 
 import android.Manifest
-import android.content.Context
-import android.content.SharedPreferences
-import android.content.pm.PackageManager
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.widget.*
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import com.jinweijie.notifyme.ui.MainController
+import com.jinweijie.notifyme.ui.i18n.resolveStrings
+import com.jinweijie.notifyme.ui.screens.ChannelsScreen
+import com.jinweijie.notifyme.ui.screens.DashboardScreen
+import com.jinweijie.notifyme.ui.screens.FilterRulesScreen
+import com.jinweijie.notifyme.ui.screens.HistoryScreen
+import com.jinweijie.notifyme.ui.screens.SettingsScreen
+import com.jinweijie.notifyme.ui.screens.TemplatesScreen
+import com.jinweijie.notifyme.ui.theme.NotifyMeTheme
+
+private enum class MainTab {
+    DASHBOARD, CHANNELS, HISTORY, SETTINGS
+}
+
+private enum class SettingsSubScreen {
+    NONE, TEMPLATES, RULES
+}
 
 class MainActivity : ComponentActivity() {
+    private val app: NotifyMeApp
+        get() = application as NotifyMeApp
 
-    companion object {
-        private const val SMS_PERMISSION_CODE = 101
-        private const val PHONE_PERMISSION_CODE = 102
+    private lateinit var controller: MainController
+    private var pendingExportIncludeSecrets: Boolean = false
+
+    private val multiPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        controller.refreshReadiness()
+        app.syncKeepAliveService()
     }
 
-    private lateinit var sharedPreferences: SharedPreferences
+    private val singlePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        controller.refreshReadiness()
+        app.syncKeepAliveService()
+    }
 
-    // General configuration UI elements
-    private lateinit var etSmsSubjectTemplate: EditText
-    private lateinit var etSmsContentTemplate: EditText
-    private lateinit var etPhoneSubjectTemplate: EditText
-    private lateinit var etPhoneContentTemplate: EditText
-    private lateinit var btnSaveGeneral: Button
-    private lateinit var btnUseDefaultGeneral: Button
+    private val exportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            val json = controller.exportConfigJson(includeSecrets = pendingExportIncludeSecrets)
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+            }
+        }.onSuccess {
+            Toast.makeText(this, "Config exported successfully", Toast.LENGTH_LONG).show()
+        }.onFailure { err ->
+            Toast.makeText(this, "Export failed: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
 
-    // Bark UI elements
-    private lateinit var cbEnableBark: CheckBox
-    private lateinit var layoutBarkContent: LinearLayout
-    private lateinit var etEndpoint: EditText
-    private lateinit var etDeviceKey: EditText
-    private lateinit var btnSaveBark: Button
-    private lateinit var btnTestBark: Button
+    private val importLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Could not read file")
+        }.onSuccess { text ->
+            controller.importConfigJson(text)
+                .onSuccess { res ->
+                    val note = if (res.secretsWereRedacted) " (secrets redacted — please re-enter tokens/passwords)" else ""
+                    Toast.makeText(
+                        this,
+                        "Imported ${res.channelCount} channels, ${res.ruleCount} rules$note",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(this, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+        }.onFailure { err ->
+            Toast.makeText(this, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
 
-    // Email UI elements
-    private lateinit var cbEnableEmail: CheckBox
-    private lateinit var layoutEmailContent: LinearLayout
-    private lateinit var etEmailSmtp: EditText
-    private lateinit var etEmailPort: EditText
-    private lateinit var etEmailUsername: EditText
-    private lateinit var etEmailPassword: EditText
-    private lateinit var etEmailRecipient: EditText
-    private lateinit var cbUseSSL: CheckBox
-    private lateinit var btnSaveEmail: Button
-    private lateinit var btnTestEmail: Button
-
-    // Webhook UI elements
-    private lateinit var cbEnableWebhook: CheckBox
-    private lateinit var layoutWebhookContent: LinearLayout
-    private lateinit var etWebhookEndpoint: EditText
-    private lateinit var etWebhookHeaders: EditText
-    private lateinit var etWebhookBodyTemplate: EditText
-    private lateinit var cbWebhookPostAsFormUrlencoded: CheckBox
-    private lateinit var btnSaveWebhook: Button
-    private lateinit var btnTestWebhook: Button
-
-    // HTTP UI elements
-    private lateinit var cbEnableHttp: CheckBox
-    private lateinit var layoutHttpContent: LinearLayout
-    private lateinit var etHttpEndpoint: EditText
-    private lateinit var etHttpHeaders: EditText
-    private lateinit var etHttpBodyTemplate: EditText
-    private lateinit var cbHttpPostAsFormUrlencoded: CheckBox
-    private lateinit var btnSaveHttp: Button
-    private lateinit var btnTestHttp: Button
-
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        controller = MainController(app)
 
-        checkAndRequestSmsPermission()
-        checkAndRequestCallPermissions()
+        setContent {
+            val settings by controller.settings.collectAsState()
+            val strings = resolveStrings(settings.language)
+            var currentTab by rememberSaveable { mutableStateOf(MainTab.DASHBOARD) }
+            var subScreen by rememberSaveable { mutableStateOf(SettingsSubScreen.NONE) }
 
-        initializeUi()
-    }
-
-    private fun initializeUi() {
-        setContentView(R.layout.activity_main)
-
-        // Initialize General Configuration UI elements
-        etSmsSubjectTemplate = findViewById<EditText>(R.id.et_sms_subject_template)
-        etSmsContentTemplate = findViewById<EditText>(R.id.et_sms_content_template)
-        etPhoneSubjectTemplate = findViewById<EditText>(R.id.et_phone_subject_template)
-        etPhoneContentTemplate = findViewById<EditText>(R.id.et_phone_content_template)
-        btnSaveGeneral = findViewById<Button>(R.id.btn_save_general)
-        btnUseDefaultGeneral = findViewById<Button>(R.id.btn_use_default_general)
-
-        // Initialize Bark UI elements
-        cbEnableBark = findViewById(R.id.cb_enable_bark)
-        layoutBarkContent = findViewById(R.id.layout_bark_content)
-        etEndpoint = findViewById(R.id.et_endpoint)
-        etDeviceKey = findViewById(R.id.et_device_key)
-        btnSaveBark = findViewById(R.id.btn_save_bark)
-        btnTestBark = findViewById(R.id.btn_test_bark)
-
-        // Initialize Email UI elements
-        cbEnableEmail = findViewById(R.id.cb_enable_email)
-        layoutEmailContent = findViewById(R.id.layout_email_content)
-        etEmailSmtp = findViewById(R.id.et_email_smtp)
-        etEmailPort = findViewById(R.id.et_email_port)
-        etEmailUsername = findViewById(R.id.et_email_username)
-        etEmailPassword = findViewById(R.id.et_email_password)
-        etEmailRecipient = findViewById(R.id.et_email_recipient)
-        cbUseSSL = findViewById(R.id.cb_use_ssl)
-        btnSaveEmail = findViewById(R.id.btn_save_email)
-        btnTestEmail = findViewById(R.id.btn_test_email)
-
-        // Initialize Webhook UI elements
-        cbEnableWebhook = findViewById(R.id.cb_enable_webhook)
-        layoutWebhookContent = findViewById(R.id.layout_webhook_content)
-        etWebhookEndpoint = findViewById(R.id.et_webhook_endpoint)
-        etWebhookHeaders = findViewById(R.id.et_webhook_headers)
-        etWebhookBodyTemplate = findViewById(R.id.et_webhook_body_template)
-        cbWebhookPostAsFormUrlencoded = findViewById(R.id.cb_webhook_post_as_form_urlencoded)
-        btnSaveWebhook = findViewById(R.id.btn_save_webhook)
-        btnTestWebhook = findViewById(R.id.btn_test_webhook)
-
-        // Initialize HTTP UI elements
-        cbEnableHttp = findViewById(R.id.cb_enable_http)
-        layoutHttpContent = findViewById(R.id.layout_http_content)
-        etHttpEndpoint = findViewById(R.id.et_http_endpoint)
-        etHttpHeaders = findViewById(R.id.et_http_headers)
-        etHttpBodyTemplate = findViewById(R.id.et_http_body_template)
-        cbHttpPostAsFormUrlencoded = findViewById(R.id.cb_http_post_as_form_urlencoded)
-        btnSaveHttp = findViewById(R.id.btn_save_http)
-        btnTestHttp = findViewById(R.id.btn_test_http)
-
-        // Initialize SharedPreferences
-        sharedPreferences = getSharedPreferences("AppConfig", Context.MODE_PRIVATE)
-
-        // Load and display the current settings
-        loadSavedSettings()
-
-        // Set click listener on the Save button for General configuration
-        btnSaveGeneral.setOnClickListener {
-            saveGeneralSettings()
-           
-            Toast.makeText(this, "General settings saved.", Toast.LENGTH_LONG).show()
-        }
-        // Set click listener on the Use Default button for General configuration
-        btnUseDefaultGeneral.setOnClickListener {
-            etSmsSubjectTemplate.setText("[{{TYPE}}] {{SENDER}}")
-            etSmsContentTemplate.setText("{{MESSAGE}}")
-            etPhoneSubjectTemplate.setText("[{{TYPE}}] {{SENDER}}")
-            etPhoneContentTemplate.setText("Call from {{MESSAGE}} @ {{TIME}}")
-            
-            saveGeneralSettings()
-            Toast.makeText(this, "Default templates applied and saved.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on the Save button for Bark configuration
-        btnSaveBark.setOnClickListener {
-            saveBarkSettings()
-
-            Toast.makeText(this, "Bark settings saved.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on the Test button for Bark
-        btnTestBark.setOnClickListener {
-            saveBarkSettings()
-
-            Utils.sendBark("Tester", "This is a test message", "SMS", this)
-            Toast.makeText(this, "Test notification sent.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on the Save button for Email configuration
-        btnSaveEmail.setOnClickListener {
-            saveEmailSettings()
-            Toast.makeText(this, "Email settings saved.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on the Test button for Email
-        btnTestEmail.setOnClickListener {
-            saveEmailSettings()
-
-            Utils.sendEmail("Tester", "This is a test message", "SMS", this)
-            Toast.makeText(this, "Test email sent.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on the Save button for Webhook configuration
-        btnSaveWebhook.setOnClickListener {
-            saveWebhookSettings()
-            Toast.makeText(this, "Webhook settings saved.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on the Test button for Webhook
-        btnTestWebhook.setOnClickListener {
-            saveWebhookSettings()
-
-            Utils.sendWebhook("Tester", "This is a test message", "SMS", this)
-            Toast.makeText(this, "Test webhook sent.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set click listener on Save and Test buttons for HTTP configuration
-        btnSaveHttp.setOnClickListener {
-            saveHttpSettings()
-            Toast.makeText(this, "HTTP settings saved.", Toast.LENGTH_LONG).show()
-        }
-
-        btnTestHttp.setOnClickListener {
-            saveHttpSettings()
-            Utils.sendHttp("Tester", "This is a test message", "SMS", this)
-            Toast.makeText(this, "Test HTTP sent.", Toast.LENGTH_LONG).show()
-        }
-
-        // Set change listeners for checkboxes
-        cbEnableBark.setOnCheckedChangeListener { _, isChecked ->
-            layoutBarkContent.visibility = if (isChecked) LinearLayout.VISIBLE else LinearLayout.GONE
-            saveBooleanConfig("enable_bark", isChecked)
-        }
-
-        cbEnableEmail.setOnCheckedChangeListener { _, isChecked ->
-            layoutEmailContent.visibility = if (isChecked) LinearLayout.VISIBLE else LinearLayout.GONE
-            saveBooleanConfig("enable_email", isChecked)
-        }
-
-        cbEnableWebhook.setOnCheckedChangeListener { _, isChecked ->
-            layoutWebhookContent.visibility = if (isChecked) LinearLayout.VISIBLE else LinearLayout.GONE
-            saveBooleanConfig("enable_webhook", isChecked)
-        }
-
-        cbEnableHttp.setOnCheckedChangeListener { _, isChecked ->
-            layoutHttpContent.visibility = if (isChecked) LinearLayout.VISIBLE else LinearLayout.GONE
-            saveBooleanConfig("enable_http", isChecked)
+            NotifyMeTheme(themeMode = settings.themeMode) {
+                when (subScreen) {
+                    SettingsSubScreen.TEMPLATES -> {
+                        BackHandler { subScreen = SettingsSubScreen.NONE }
+                        TemplatesScreen(
+                            controller = controller,
+                            strings = strings,
+                            onBack = { subScreen = SettingsSubScreen.NONE },
+                        )
+                    }
+                    SettingsSubScreen.RULES -> {
+                        BackHandler { subScreen = SettingsSubScreen.NONE }
+                        FilterRulesScreen(
+                            controller = controller,
+                            strings = strings,
+                            onBack = { subScreen = SettingsSubScreen.NONE },
+                        )
+                    }
+                    SettingsSubScreen.NONE -> {
+                        Scaffold(
+                            topBar = {
+                                TopAppBar(
+                                    title = {
+                                        val title = when (currentTab) {
+                                            MainTab.DASHBOARD -> strings.appTitle
+                                            MainTab.CHANNELS -> strings.navChannels
+                                            MainTab.HISTORY -> strings.navHistory
+                                            MainTab.SETTINGS -> strings.navSettings
+                                        }
+                                        Text(title, fontWeight = FontWeight.SemiBold)
+                                    },
+                                )
+                            },
+                            bottomBar = {
+                                NavigationBar {
+                                    NavigationBarItem(
+                                        selected = currentTab == MainTab.DASHBOARD,
+                                        onClick = { currentTab = MainTab.DASHBOARD },
+                                        icon = { Icon(Icons.Default.Dashboard, contentDescription = strings.navDashboard) },
+                                        label = { Text(strings.navDashboard) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = currentTab == MainTab.CHANNELS,
+                                        onClick = { currentTab = MainTab.CHANNELS },
+                                        icon = { Icon(Icons.Default.Notifications, contentDescription = strings.navChannels) },
+                                        label = { Text(strings.navChannels) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = currentTab == MainTab.HISTORY,
+                                        onClick = { currentTab = MainTab.HISTORY },
+                                        icon = { Icon(Icons.Default.History, contentDescription = strings.navHistory) },
+                                        label = { Text(strings.navHistory) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = currentTab == MainTab.SETTINGS,
+                                        onClick = { currentTab = MainTab.SETTINGS },
+                                        icon = { Icon(Icons.Default.Settings, contentDescription = strings.navSettings) },
+                                        label = { Text(strings.navSettings) },
+                                    )
+                                }
+                            },
+                        ) { innerPadding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                            ) {
+                                when (currentTab) {
+                                    MainTab.DASHBOARD -> DashboardScreen(
+                                        controller = controller,
+                                        strings = strings,
+                                        onRequestSmsPermission = {
+                                            multiPermissionLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.RECEIVE_SMS,
+                                                    Manifest.permission.READ_SMS,
+                                                )
+                                            )
+                                        },
+                                        onRequestPhonePermission = {
+                                            multiPermissionLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.READ_PHONE_STATE,
+                                                    Manifest.permission.READ_CALL_LOG,
+                                                )
+                                            )
+                                        },
+                                        onRequestNotificationPermission = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                singlePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                        },
+                                        onRequestContactsPermission = {
+                                            singlePermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        },
+                                        onRequestBatteryOptimization = { openBatteryOptimizationSettings() },
+                                        onOpenAppInfo = { openAppInfoSettings() },
+                                        onNavigateToHistory = { currentTab = MainTab.HISTORY },
+                                        onNavigateToChannels = { currentTab = MainTab.CHANNELS },
+                                    )
+                                    MainTab.CHANNELS -> ChannelsScreen(
+                                        controller = controller,
+                                        strings = strings,
+                                    )
+                                    MainTab.HISTORY -> HistoryScreen(
+                                        controller = controller,
+                                        strings = strings,
+                                    )
+                                    MainTab.SETTINGS -> SettingsScreen(
+                                        controller = controller,
+                                        strings = strings,
+                                        onOpenTemplates = { subScreen = SettingsSubScreen.TEMPLATES },
+                                        onOpenFilterRules = { subScreen = SettingsSubScreen.RULES },
+                                        onExportConfig = { includeSecrets ->
+                                            pendingExportIncludeSecrets = includeSecrets
+                                            exportLauncher.launch("notifyme-backup-v2.json")
+                                        },
+                                        onImportConfig = {
+                                            importLauncher.launch(arrayOf("application/json", "*/*"))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private fun saveGeneralSettings() {
-        val smsSubjectTemplate = etSmsSubjectTemplate.text.toString().trim()
-        val smsContentTemplate = etSmsContentTemplate.text.toString().trim()
-        val phoneSubjectTemplate = etPhoneSubjectTemplate.text.toString().trim()
-        val phoneContentTemplate = etPhoneContentTemplate.text.toString().trim()
-
-        saveConfig("sms_subject_template", smsSubjectTemplate)
-        saveConfig("sms_content_template", smsContentTemplate)
-        saveConfig("phone_subject_template", phoneSubjectTemplate)
-        saveConfig("phone_content_template", phoneContentTemplate)
+    override fun onResume() {
+        super.onResume()
+        controller.refreshReadiness()
+        app.syncKeepAliveService()
     }
 
-    private fun saveBarkSettings() {
-        val newEndpoint = etEndpoint.text.toString().trim()
-        if (newEndpoint.isNotEmpty()) {
-            saveConfig("endpoint", newEndpoint)
+    @SuppressLint("BatteryLife")
+    private fun openBatteryOptimizationSettings() {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:$packageName")
         }
-
-        val newDeviceKey = etDeviceKey.text.toString().trim()
-        if (newDeviceKey.isNotEmpty()) {
-            saveConfig("device_key", newDeviceKey)
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
 
-    private fun saveEmailSettings() {
-        val smtpServer = etEmailSmtp.text.toString().trim()
-        val useSSL = cbUseSSL.isChecked
-        val port = etEmailPort.text.toString().trim()
-        val username = etEmailUsername.text.toString().trim()
-        val password = etEmailPassword.text.toString().trim()
-        val recipient = etEmailRecipient.text.toString().trim()
-
-        saveConfig("email_smtp", smtpServer)
-        saveBooleanConfig("email_use_ssl", useSSL)
-        saveConfig("email_port", port)
-        saveConfig("email_username", username)
-        saveConfig("email_password", password)
-        saveConfig("email_recipient", recipient)
-    }
-
-    private fun saveWebhookSettings() {
-        val webhookEndpoint = etWebhookEndpoint.text.toString().trim()
-        if (webhookEndpoint.isNotEmpty()) {
-            saveConfig("webhook_endpoint", webhookEndpoint)
+    private fun openAppInfoSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
         }
-
-        val webhookHeaders = etWebhookHeaders.text.toString().trim()
-        saveConfig("webhook_headers", webhookHeaders)
-
-        val webhookBodyTemplate = etWebhookBodyTemplate.text.toString().trim()
-        saveConfig("webhook_body_template", webhookBodyTemplate)
-
-        saveBooleanConfig("webhook_post_as_form_url_encoded", cbWebhookPostAsFormUrlencoded.isChecked)
-    }
-
-    private fun saveHttpSettings() {
-        val httpEndpoint = etHttpEndpoint.text.toString().trim()
-        if (httpEndpoint.isNotEmpty()) {
-            saveConfig("http_endpoint", httpEndpoint)
-        }
-
-        val httpHeaders = etHttpHeaders.text.toString().trim()
-        saveConfig("http_headers", httpHeaders)
-
-        val httpBodyTemplate = etHttpBodyTemplate.text.toString().trim()
-        saveConfig("http_body_template", httpBodyTemplate)
-
-        saveBooleanConfig("http_post_as_form_url_encoded", cbHttpPostAsFormUrlencoded.isChecked)
-    }
-
-    private fun loadSavedSettings() {
-
-        // Load General settings
-        val smsSubjectTemplate = sharedPreferences.getString("sms_subject_template", "[{{TYPE}}] {{SENDER}}")
-        val smsContentTemplate = sharedPreferences.getString("sms_content_template", "{{MESSAGE}}")
-        val phoneSubjectTemplate = sharedPreferences.getString("phone_subject_template", "[{{TYPE}}] {{SENDER}}")
-        val phoneContentTemplate = sharedPreferences.getString("phone_content_template", "Call from {{MESSAGE}} @ {{TIME}}")
-
-        etSmsSubjectTemplate.setText(smsSubjectTemplate)
-        etSmsContentTemplate.setText(smsContentTemplate)
-        etPhoneSubjectTemplate.setText(phoneSubjectTemplate)
-        etPhoneContentTemplate.setText(phoneContentTemplate)
-
-        // Load Bark settings
-        val isBarkEnabled = sharedPreferences.getBoolean("enable_bark", false)
-        cbEnableBark.isChecked = isBarkEnabled
-        layoutBarkContent.visibility = if (isBarkEnabled) LinearLayout.VISIBLE else LinearLayout.GONE
-
-        val savedEndpoint = sharedPreferences.getString("endpoint", "")
-        val savedDeviceKey = sharedPreferences.getString("device_key", "")
-        etEndpoint.setText(savedEndpoint)
-        etDeviceKey.setText(savedDeviceKey)
-
-        // Load Email settings
-        val isEmailEnabled = sharedPreferences.getBoolean("enable_email", false)
-        cbEnableEmail.isChecked = isEmailEnabled
-        layoutEmailContent.visibility = if (isEmailEnabled) LinearLayout.VISIBLE else LinearLayout.GONE
-
-        val smtpServer = sharedPreferences.getString("email_smtp", "")
-        val useSSL = sharedPreferences.getBoolean("email_use_ssl", false)
-        val port = sharedPreferences.getString("email_port", "")
-        val username = sharedPreferences.getString("email_username", "")
-        val password = sharedPreferences.getString("email_password", "")
-        val recipient = sharedPreferences.getString("email_recipient", "")
-
-        etEmailSmtp.setText(smtpServer)
-        cbUseSSL.isChecked = useSSL
-        etEmailPort.setText(port)
-        etEmailUsername.setText(username)
-        etEmailPassword.setText(password)
-        etEmailRecipient.setText(recipient)
-
-        // Load Webhook settings
-        val isWebhookEnabled = sharedPreferences.getBoolean("enable_webhook", false)
-        cbEnableWebhook.isChecked = isWebhookEnabled
-        layoutWebhookContent.visibility = if (isWebhookEnabled) LinearLayout.VISIBLE else LinearLayout.GONE
-
-        val webhookEndpoint = sharedPreferences.getString("webhook_endpoint", "")
-        val webhookHeaders = sharedPreferences.getString("webhook_headers", "")
-        val webhookBodyTemplate = sharedPreferences.getString("webhook_body_template", defaultWebhookBodyTemplate)
-
-        etWebhookEndpoint.setText(webhookEndpoint)
-        etWebhookHeaders.setText(webhookHeaders)
-        etWebhookBodyTemplate.setText(webhookBodyTemplate)
-        cbWebhookPostAsFormUrlencoded.isChecked = sharedPreferences.getBoolean("webhook_post_as_form_url_encoded", false)
-
-        // Load HTTP settings
-        val isHttpEnabled = sharedPreferences.getBoolean("enable_http", false)
-        cbEnableHttp.isChecked = isHttpEnabled
-        layoutHttpContent.visibility = if (isHttpEnabled) LinearLayout.VISIBLE else LinearLayout.GONE
-
-        val httpEndpoint = sharedPreferences.getString("http_endpoint", "")
-        val httpHeaders = sharedPreferences.getString("http_headers", "")
-        val httpBodyTemplate = sharedPreferences.getString("http_body_template", defaultHttpBodyTemplate)
-
-        etHttpEndpoint.setText(httpEndpoint)
-        etHttpHeaders.setText(httpHeaders)
-        etHttpBodyTemplate.setText(httpBodyTemplate)
-        cbHttpPostAsFormUrlencoded.isChecked = sharedPreferences.getBoolean("http_post_as_form_url_encoded", false)
-    }
-
-    private fun saveConfig(key: String, value: String) {
-        val editor = sharedPreferences.edit()
-        editor.putString(key, value)
-        editor.apply()
-    }
-
-    private fun saveBooleanConfig(key: String, value: Boolean) {
-        val editor = sharedPreferences.edit()
-        editor.putBoolean(key, value)
-        editor.apply()
-    }
-
-    private fun checkAndRequestSmsPermission() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
-
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS),
-                SMS_PERMISSION_CODE
-            )
-        }
-    }
-
-    private fun checkAndRequestCallPermissions() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG),
-                PHONE_PERMISSION_CODE
-            )
-        }
+        runCatching { startActivity(intent) }
     }
 }

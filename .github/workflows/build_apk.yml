@@ -12,37 +12,35 @@ permissions:
 
 jobs:
   build:
-    name: Build APK
+    name: Test & Build APK
     runs-on: ubuntu-latest
 
     steps:
-      # Step 1: Checkout the repository
       - name: Checkout Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      # Step 2: Set up JDK 17
       - name: Set up JDK 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
 
-      # Step 3: Cache Gradle dependencies
       - name: Cache Gradle dependencies
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      # Step 4: Grant execute permission for Gradlew
       - name: Grant execute permission for Gradlew
         run: chmod +x gradlew
 
-      # Step 5: Create a Keystore File
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest
+
       - name: Create Keystore File
         run: |
           mkdir -p app
@@ -50,51 +48,34 @@ jobs:
         env:
           NOTIFY_ME_KEYSTORE_BASE64: ${{ secrets.NOTIFY_ME_KEYSTORE_BASE64 }}
 
-      # Step 6: Build the APK
-      - name: Build APK
-        run: ./gradlew assembleRelease -PkeystorePath=${{ github.workspace }}/app/keystore.jks
+      - name: Build Release APK
+        run: ./gradlew assembleRelease
         env:
           NOTIFY_ME_KEYSTORE_PATH: ${{ github.workspace }}/app/keystore.jks
           NOTIFY_ME_KEY_ALIAS: ${{ secrets.NOTIFY_ME_KEY_ALIAS }}
           NOTIFY_ME_KEY_PASSWORD: ${{ secrets.NOTIFY_ME_KEY_PASSWORD }}
           NOTIFY_ME_KEYSTORE_PASSWORD: ${{ secrets.NOTIFY_ME_KEYSTORE_PASSWORD }}
 
-      # Step 7: Find the generated APK and rename it with the tag name
       - name: Find and Rename APK
         run: |
-          APK_PATH=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ]; then
             echo "APK not found"
             exit 1
           fi
           mv "$APK_PATH" "app/build/outputs/apk/release/notify-me-${GITHUB_REF_NAME}.apk"
 
-      # Step 8: Upload APK to GitHub Actions Artifacts (Optional)
       - name: Upload APK Artifact
         if: success()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: notify-me-${{ github.ref_name }}.apk
           path: app/build/outputs/apk/release/notify-me-${{ github.ref_name }}.apk
           if-no-files-found: warn
 
-      # Step 9: Create GitHub Release and upload the APK
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ github.ref }}
-          draft: false
-          prerelease: false
-
-      - name: Upload APK to Release
-        if: success()
-        uses: svenstaro/upload-release-action@v2
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: app/build/outputs/apk/release/notify-me-${{ github.ref_name }}.apk
-          asset_name: notify-me-${{ github.ref_name }}.apk
-          tag: ${{ github.ref }}
+          files: app/build/outputs/apk/release/notify-me-${{ github.ref_name }}.apk
+          generate_release_notes: true
