@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome dual-bubble forward mark for Android 13+ Material You themed icons -->
+    <path
+        android:pathData="M49.0,36.5v-1.0c0,-3.3 2.7,-6 6,-6h16.5c3.3,0 6,2.7 6,6v10.5c0,3.3 -2.7,6 -6,6h-1.0"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.2" />
+    <path
+        android:pathData="M35.5,40.0h26.0c4.4,0 8,3.6 8,8v13c0,4.4 -3.6,8 -8,8H42.3l-7.4,6.4c-0.7,0.6 -1.8,0.1 -1.8,-0.8v-6.0c-2.9,-1.2 -5.1,-4.0 -5.1,-7.6v-13c0,-4.4 3.6,-8 8,-8z"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.2" />
+    <path
+        android:pathData="M38.5,54.5L57.5,54.5M50.5,47.5L58.5,54.5L50.5,61.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.4" />
+</vector>
