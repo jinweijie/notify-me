@@ -4,23 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monochrome dual-bubble forward mark for Android 13+ Material You themed icons -->
+    <!-- Monochrome single speech bubble + curved forward arrow + notification badge -->
     <path
-        android:pathData="M49.0,36.5v-1.0c0,-3.3 2.7,-6 6,-6h16.5c3.3,0 6,2.7 6,6v10.5c0,3.3 -2.7,6 -6,6h-1.0"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.2" />
-    <path
-        android:pathData="M35.5,40.0h26.0c4.4,0 8,3.6 8,8v13c0,4.4 -3.6,8 -8,8H42.3l-7.4,6.4c-0.7,0.6 -1.8,0.1 -1.8,-0.8v-6.0c-2.9,-1.2 -5.1,-4.0 -5.1,-7.6v-13c0,-4.4 3.6,-8 8,-8z"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.2" />
-    <path
-        android:pathData="M38.5,54.5L57.5,54.5M50.5,47.5L58.5,54.5L50.5,61.5"
+        android:pathData="M62.5,35.5H38.5c-5.5,0 -10.0,4.5 -10.0,10.0v13.0c0,4.5 2.7,8.2 6.8,9.5v6.8c0,1.0 1.2,1.6 2.0,0.9l8.5,-7.2H65.5c5.5,0 10.0,-4.5 10.0,-10.0v-11.5"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:strokeWidth="4.4" />
+    <path
+        android:pathData="M39.0,58.5C39.8,51.6 45.4,48.2 53.8,48.2L61.2,48.2M55.0,42.0L62.5,48.2L55.0,54.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.6" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M73.5,30.0a5.6,5.6 0,1 1,0 11.2a5.6,5.6 0,1 1,0 -11.2z" />
 </vector>
